@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>Trackpress • Studio</title><link rel="stylesheet" href="/static/studio.css"></head>
+<body><aside><div class="brand"><i></i>Trackpress</div>
+<label>Workspace</label><nav>
+<a href="#studio" data-icon="mix">Studio</a><a href="#upload" data-icon="up">Import audio</a><a href="#library" data-icon="library">Library <small id="count"></small></a>
+<a href="#insights" data-icon="chart">Track insights</a><a href="#model" data-icon="model">Model report</a></nav>
+<footer><b>●</b> Local workspace<br><small>SQLite · On this device</small></footer></aside>
+<main><header><div id="crumb">Workspace / Studio</div><a class="primary" href="#upload" data-icon="up">Import track</a></header>
+<section id="studio"><h1>Prediction studio</h1>
+<div class="grid"><div class="player panel">
+<div id="art"></div><div class="song"><label id="source">Demo recording</label><h2 id="title">After Hours</h2><span id="meta"></span></div>
+<button id="play" aria-label="Play or pause">▶</button><audio id="audio" preload="auto"></audio>
+<canvas id="wave" aria-label="Track waveform"></canvas>
+<div class="between time"><span id="elapsed">0:00</span><span id="duration"></span></div>
+<input id="seek" aria-label="Seek" type="range" max="1000" value="0">
+</div>
+<div class="panel gauge"><label>Popularity score</label><div class="dial"><svg viewBox="0 0 240 143"><path id="ring" d="M20 124 A101 101 0 1 1 220 124" pathLength="100"/><use href="#ring" id="arc"/></svg><strong id="score"></strong><small> / 100</small></div><div id="band"></div><small id="mode"></small></div>
+<div class="panel controls"><div class="between"><h3>Audio features</h3><button class="plain" id="reset">↺ &nbsp;Reset</button></div>
+<div id="sliders"></div><div class="inputs"><div>Artist<input id="artist" list="names" placeholder="Search artist history" maxlength="250"><datalist id="names"></datalist></div>
+<div>Genre<select id="genre"><option value="">Unspecified</option></select></div></div>
+<small id="hint"></small><button class="primary" id="save">Save changes</button></div>
+<div class="panel"><h3>Score drivers</h3><div id="drivers"></div><a class="link" href="#insights">View track insights →</a></div></div></section>
+<section id="upload" hidden><h1>Import audio</h1><div class="panel drop" id="drop"><div class="brand"><i></i></div><h2>Drop your recording here</h2><p>MP3, WAV, FLAC or OGG · 4 seconds minimum · 40 MB maximum</p>
+<button class="primary" id="choose">Choose file</button><input type="file" hidden id="file" accept=".mp3,.wav,.flac,.ogg"><p id="status" role="status"></p></div>
+<h3>How imports work</h3><p>Librosa analyzes up to the first minute. Tempo, energy and loudness are estimates. Review the remaining settings in Studio.</p><p>The recording and its score are saved to your local SQLite library. You can delete them at any time.</p></section>
+<section id="library" hidden><h1>Library</h1><input id="search" placeholder="Search tracks or artists" aria-label="Search library"><div id="list"></div></section>
+<section id="insights" hidden><h1>Track insights</h1><h2 id="subtitle"></h2><div class="grid"><div class="panel"><h3>Feature contributions</h3><p id="baseline"></p><div id="all"></div></div><div class="panel"><h3>Audio profile</h3><canvas id="radar"></canvas><p>SHAP values describe model associations. Changing a feature does not guarantee more plays.</p><a class="link" href="#studio">Adjust features →</a></div></div></section>
+<section id="model" hidden><h1>Model report</h1><div id="metrics"></div>
+<h3>Reading the results</h3><p>Both XGBoost models estimate historical Spotify popularity on a 0–100 scale. Lower mean absolute error (MAE) and higher R² are better. These are random track splits. Artists may appear on both sides.</p><p>Catalog scores use genre and artist statistics from training data. Results can be weaker for unknown artists or missing genres. Audio-only scores use the nine studio inputs and their interactions.</p>
+<a class="link" href="https://huggingface.co/datasets/maharshipandya/spotify-tracks-dataset">Source dataset →</a></section>
+<div id="notice" role="status" hidden></div></main><script src="/static/studio.js"></script></body></html>

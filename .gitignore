@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.csv
+*.mp3
+*.wav
+*.flac
+*.ogg
+mlruns/
+mlartifacts/
+mlflow.db*
+models/
+.ipynb_checkpoints/
+.streamlit/secrets.toml
+.DS_Store
+instance/
+!Spotify_data.csv
