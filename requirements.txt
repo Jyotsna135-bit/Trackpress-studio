@@ -1,5 +1,4 @@
 -r requirements-studio.txt
-streamlit>=1.50,<2
 matplotlib>=3.8
 optuna>=4,<5
 shap>=0.47,<0.51

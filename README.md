@@ -60,12 +60,11 @@ Run from the root. The portable models and reports under starter/ are ready to u
 python validate.py
 python genre_model.py
 python benchmark.py
-python starter.py Spotify_data.csv
 ~~~
 
 To regenerate the main CSV, run `python prepare_data.py dataset.csv` with the original Pandya file. To rebuild the separate archive and time report run `python archive_data.py path/to/kaggle.zip` with the original Ay download. The archive excludes main catalog IDs and retains one row per artist/title pair within that archive.
 
-For a separate advanced experiment, install `python -m pip install -r requirements.txt` and run `python -m notebook music_popularity_advanced.ipynb`. This uses train.py for five-fold baselines, 50 Optuna trials, MLflow tracking and SHAP plots. Run `mlflow ui` for logs. The optional legacy simulator runs with `python -m streamlit run app.py`. It uses the original audio-only starter or locally trained pickle files. Only load trusted files. Published scores above are from the fixed-parameter evaluations, not the optional search.
+For a separate advanced experiment, install `python -m pip install -r requirements.txt` and run `python -m notebook music_popularity_advanced.ipynb`. This uses train.py for five-fold baselines, 50 Optuna trials, MLflow tracking and SHAP plots. Run `mlflow ui` for logs. Published scores above are from the fixed-parameter evaluations, not the optional search.
 
 ### Train directly on consented audio
 
