@@ -1,152 +1,370 @@
-"""Local, single-user Trackpress studio."""
+"""Music Popularity Predictor • recording analysis and separate catalog simulator."""
+
 import io
+import os
 import json
-import sqlite3
+import secrets
+import textwrap
+from functools import lru_cache
 from pathlib import Path
-from contextlib import closing
+
+import numpy as np
 import pandas as pd
-from flask import Flask, request, abort, send_file
+import lightgbm as lgb
+from catboost import CatBoostRegressor
+from flask import Flask, request, abort, send_file, session
+from reportlab.pdfgen import canvas
 from xgboost import XGBRegressor, DMatrix
-from features import design, DEFAULT
-from audio import analyze
+from features import DEFAULT, design
+from audio import describe, matches
+import library as lib
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
-app.config.update(MAX_CONTENT_LENGTH=41*1024**2, TRUSTED_HOSTS=['localhost','127.0.0.1','[::1]'])
-DB = ROOT/'instance'/'tracks.sqlite3'
+app.config.update(
+    MAX_CONTENT_LENGTH=41 * 1024**2,
+    SECRET_KEY=os.getenv("SECRET_KEY") or secrets.token_hex(32),
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SECURE=os.getenv("HTTPS_ONLY") == "1",
+    TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"]
+    + list(filter(None, os.getenv("ALLOWED_HOSTS", "").split(","))),
+)
 
 
 def read(name):
-    return json.loads((ROOT/'starter'/f'{name}.json').read_text())
+    return json.loads((ROOT / "starter" / f"{name}.json").read_text())
 
 
-context = read('context')
-models = {}
-for name in ['audio','catalog']:
-    models[name] = XGBRegressor(n_jobs=2)
-    models[name].load_model(ROOT/'starter'/f'{name}.json')
-
-
-def query(sql, args=()):
-    DB.parent.mkdir(exist_ok=True)
-    with closing(sqlite3.connect(DB)) as db, db:
-        db.execute('PRAGMA secure_delete=ON')
-        db.execute("""CREATE TABLE IF NOT EXISTS tracks (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, mime TEXT,
-            audio BLOB, settings TEXT, score INTEGER,
-            created TEXT DEFAULT CURRENT_TIMESTAMP)""")
-        db.row_factory = sqlite3.Row
-        cursor = db.execute(sql,args)
-        return [dict(r) for r in cursor]
+catalog = pd.read_csv(ROOT / "Spotify_data.csv")
+archive = pd.read_csv(ROOT / "data/archive.csv.gz", skiprows=1)
+catalog["year"] = 0
+archive["track_genre"] = ""
+music = pd.concat([catalog, archive], ignore_index=True).fillna("")
+index = (music.track_name + " " + music.artist).str.casefold()
+report = read("independent_report")
+history = read("context")
+genre_report = read("genre_report")
+genre_model = CatBoostRegressor()
+genre_model.load_model(str(ROOT / "starter/genre.cbm"))
+xgb = XGBRegressor(n_jobs=2)
+xgb.load_model(ROOT / "starter/independent.json")
+light = lgb.Booster(model_file=str(ROOT / "starter/independent.txt"))
+cat = CatBoostRegressor()
+cat.load_model(str(ROOT / "starter/independent.cbm"))
+contextual = XGBRegressor(n_jobs=2)
+contextual.load_model(ROOT / "starter/catalog.json")
 
 
 @app.before_request
-def local_only():
-    if request.method != 'GET' and request.headers.get('X-Studio') != '1':
+def guard():
+    if request.method not in ("GET", "HEAD") and request.headers.get("X-Studio") != "1":
         abort(403)
 
 
 @app.after_request
-def private(response):
-    response.headers['Cache-Control'] = 'no-store'
-    response.headers['X-Content-Type-Options'] = 'nosniff'
-    response.headers['X-Frame-Options'] = 'DENY'
-    return response
+def private(r):
+    r.headers.update(
+        {
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+        }
+    )
+    return r
 
 
-@app.get('/')
+@app.get("/")
 def home():
-    return app.send_static_file('index.html')
+    lib.owner()
+    return app.send_static_file("index.html")
 
 
-@app.get('/config')
+@app.get("/config")
 def config():
-    return dict(defaults=DEFAULT,genres=context['genres'],catalog=read('catalog_report'),audio=read('report'))
+    return dict(
+        identify=bool(os.getenv("ACOUSTID_KEY")),
+        name=session.get("name"),
+        genres=history["genres"],
+        defaults=DEFAULT,
+        independent=report,
+        genreModel={k: genre_report[k] for k in ("r2", "mae", "rows")},
+        commercial=read("catalog_report")["holdout"],
+        total=len(music),
+        time=json.loads((ROOT / "data/time.json").read_text()),
+    )
 
 
-@app.get('/artists')
+@app.post("/account/<action>")
+def account(action):
+    return lib.authenticate(action, request.json)
+
+
+@app.get("/artists")
 def artists():
-    term=request.args.get('q','').lower()
-    return [s for s in context['artists'] if term in s.lower()][:20]
+    q = request.args.get("q", "").casefold()
+    return [s for s in history["artists"] if q in s.casefold()][:15]
 
 
-def predict(d):
+def simulate(d):
     try:
-        values = {k:float(d[k]) for k in DEFAULT}
-        for k,v in values.items():
-            low,high={'tempo':(0,300),'loudness':(-60,6)}.get(k,(0,1))
-            if not low<=v<=high:
+        v = {k: float(d[k]) for k in DEFAULT}
+        for k, value in v.items():
+            low, high = {"tempo": (0, 300), "loudness": (-60, 6)}.get(k, (0, 1))
+            if not low <= value <= high:
                 abort(400)
-        artist=str(d.get('artist','')).strip()[:250]
-        genre=str(d.get('track_genre',''))
-    except (KeyError,TypeError,ValueError,AttributeError):
+    except (TypeError, KeyError, ValueError):
         abort(400)
-    if genre and genre not in context['genres']:
+    frame = pd.DataFrame([v])
+    x = design(frame, {})
+    parts = xgb.get_booster().predict(DMatrix(x), pred_contribs=True)[0].astype(float)
+    parts += light.predict(x, pred_contrib=True, num_threads=1)[0]
+    from catboost import Pool
+
+    parts += cat.get_feature_importance(Pool(x), type="ShapValues", thread_count=1)[0]
+    parts /= 3
+    score = float(parts.sum())
+    radius = report["radius"]
+    result = dict(
+        score=round(score, 1),
+        low=max(0, round(score - radius, 1)),
+        high=min(100, round(score + radius, 1)),
+        factors=dict(zip(x.columns, parts.tolist())),
+        base=float(parts[-1]),
+    )
+    genre = d.get("track_genre", "")
+    artist = d.get("artist", "")
+    if genre and genre not in history["genres"]:
         abort(400)
-    known=artist in context['artists']
-    mode='catalog' if known or genre else 'audio'
-    values.update(artist=artist,track_genre=genre)
-    x=design(pd.DataFrame([values]),context if mode=='catalog' else {})
-    parts=models[mode].get_booster().predict(DMatrix(x),pred_contribs=True)[0]
-    return dict(mode=mode,known=known,settings=values,base=float(parts[-1]),
-                score=max(0,min(100,round(float(parts.sum())))),
-                factors={k:float(v) for k,v in zip(x.columns,parts)})
+    if genre in genre_report["genres"]:
+        from genre_model import inputs
 
-
-@app.post('/predict')
-def score():
-    return predict(request.json)
-
-
-@app.get('/tracks')
-def library():
-    rows=query('SELECT id,title,settings,score,created FROM tracks ORDER BY id DESC')
-    for row in rows:
-        row['settings']=json.loads(row['settings'])
-    return rows
-
-
-@app.post('/tracks')
-def upload():
-    f=request.files['audio']
-    mime={'mp3':'audio/mpeg','wav':'audio/wav','flac':'audio/flac','ogg':'audio/ogg'}.get(f.filename.lower().split('.')[-1])
-    if not mime:
-        abort(400)
-    raw=f.read()
-    if len(raw)>40*1024**2:
-        abort(413)
-    try:
-        measures=analyze(raw)
-    except (RuntimeError,ValueError,OSError):
-        abort(422)
-    result=predict({**DEFAULT,**measures})
-    row=query('INSERT INTO tracks(title,mime,audio,settings,score) VALUES (?,?,?,?,?) RETURNING id',
-              (Path(f.filename).stem[:180],mime,raw,json.dumps(result['settings']),result['score']))[0]
-    return dict(**row,measures=measures)
-
-
-@app.get('/tracks/<int:key>')
-def playback(key):
-    rows=query('SELECT audio,mime FROM tracks WHERE id=?',(key,))
-    if not rows:
-        abort(404)
-    return send_file(io.BytesIO(rows[0]['audio']),mimetype=rows[0]['mime'],conditional=True)
-
-
-@app.put('/tracks/<int:key>')
-def update(key):
-    result=predict(request.json)
-    if not query('UPDATE tracks SET settings=?,score=? WHERE id=? RETURNING id',
-                 (json.dumps(result['settings']),result['score'],key)):
-        abort(404)
+        frame["track_genre"] = genre
+        model_stats = genre_report["genres"][genre]
+        prediction = float(genre_model.predict(inputs(frame), thread_count=1)[0])
+        result["byGenre"] = dict(score=round(prediction, 1), **model_stats)
+    if genre in history["genres"] and artist in history["artists"]:
+        frame["artist"] = artist
+        frame["track_genre"] = genre
+        result["context"] = round(
+            float(contextual.predict(design(frame, history))[0]), 1
+        )
+    ref = catalog[catalog.track_genre == genre] if genre else catalog
+    if len(ref):
+        delta = (ref[list(DEFAULT)] - pd.Series(v)) / catalog[list(DEFAULT)].std().clip(
+            lower=0.01
+        )
+        nearest = delta.pow(2).mean(axis=1).nsmallest(6).index
+        result["similar"] = records(ref.loc[nearest])
     return result
 
 
-@app.delete('/tracks/<int:key>')
+@app.post("/predict")
+def predict():
+    return simulate(request.json)
+
+
+def records(d):
+    return d[
+        [
+            "track_name",
+            "artist",
+            "popularity",
+            "track_genre",
+            "year",
+            "track_id",
+            *DEFAULT,
+        ]
+    ].to_dict("records")
+
+
+@app.get("/search")
+def search():
+    term = request.args.get("q", "").strip().casefold()[:150]
+    if len(term) < 2:
+        return []
+    subset = music[index.str.contains(term, regex=False)]
+    return records(
+        subset.assign(
+            exact=subset.track_name.str.casefold().str.split(" (", regex=False).str[0]
+            == term
+        )
+        .sort_values(["exact", "popularity"], ascending=False)
+        .head(20)
+    )
+
+
+@app.get("/market")
+def market():
+    g = request.args.get("genre", "indian")
+    group = catalog[catalog.track_genre == g]
+    if group.empty:
+        abort(400)
+    return dict(
+        count=len(group),
+        typical=group[[*DEFAULT, "popularity"]].median().to_dict(),
+        top=records(group.nlargest(8, "popularity")),
+        model=genre_report["genres"].get(g),
+    )
+
+
+@app.get("/tracks")
+def tracks():
+    return lib.listing()
+
+
+@app.post("/tracks")
+def upload():
+    f = request.files["audio"]
+    mime = {
+        "mp3": "audio/mpeg",
+        "wav": "audio/wav",
+        "flac": "audio/flac",
+        "ogg": "audio/ogg",
+    }.get(f.filename.lower().split(".")[-1])
+    if not mime:
+        abort(400)
+    raw = f.read()
+    f.close()
+    if len(raw) > 40 * 1024**2:
+        abort(413)
+    try:
+        r = describe(raw)
+    except (RuntimeError, ValueError, OSError):
+        abort(422)
+    title = r["title"] or Path(f.filename).stem[:180]
+    return dict(id=lib.store(title, mime, raw, r))
+
+
+@lru_cache(maxsize=1)
+def demo():
+    return describe((ROOT / "static/afterhours.wav").read_bytes())
+
+
+def analysis(key):
+    if key == 0:
+        return "After Hours", demo()
+    r = lib.get(key)
+    return r.title, r.report
+
+
+@app.get("/report/<int:key>")
+def report_view(key):
+    title, r = analysis(key)
+    found = []
+    for other in lib.listing():
+        if key != other["id"] and matches(r, lib.get(other["id"]).report):
+            found.append(other["title"])
+    return dict(
+        **{k: v for k, v in r.items() if k not in ("fingerprint", "digest", "title")},
+        title=title,
+        duplicates=found,
+        chromaprint=bool(r["fingerprint"]),
+    )
+
+
+@app.get("/tracks/<int:key>")
+def playback(key):
+    row = lib.get(key, body=True)
+    return send_file(io.BytesIO(row.body), mimetype=row.mime, conditional=True)
+
+
+@app.delete("/tracks/<int:key>")
 def delete(key):
-    query('DELETE FROM tracks WHERE id=?',(key,))
-    return {},200
+    return lib.get(key, remove=True)
 
 
-if __name__=='__main__':
-    app.run(host='127.0.0.1',port=5050)
+@app.get("/pdf/<int:key>")
+def pdf(key):
+    title, r = analysis(key)
+    file = io.BytesIO()
+    c = canvas.Canvas(file)
+    c.setTitle("Music Popularity Predictor - Mix report")
+    lines = [
+        "MUSIC POPULARITY PREDICTOR",
+        "",
+        title,
+        r["artist"],
+        "",
+        "RECORDING MEASUREMENTS",
+    ]
+    lines.extend(
+        f"{k}    {v if v is not None else 'Unavailable'}"
+        for k, v in r["metrics"].items()
+    )
+    lines.extend(
+        [
+            "",
+            "LISTENING NOTES",
+            *r["notes"],
+            "",
+            "Measurements describe the analyzed excerpt only.",
+            "A song cannot be classified as a commercial hit from this analysis.",
+        ]
+    )
+    y = 790
+    for line in lines:
+        for s in textwrap.wrap(line, 76) or [""]:
+            if y < 60:
+                c.showPage()
+                y = 790
+            c.setFont("Helvetica-Bold" if s.isupper() else "Helvetica", 11)
+            c.drawString(48, y, s)
+            y -= 19
+    c.save()
+    file.seek(0)
+    return send_file(
+        file,
+        mimetype="application/pdf",
+        as_attachment=True,
+        download_name="mix-report.pdf",
+    )
+
+
+@app.post("/identify/<int:key>")
+def identify(key):
+    import subprocess
+    from recognition import identify
+
+    if not os.getenv("ACOUSTID_KEY") or not request.json.get("consent"):
+        abort(403)
+    raw = (
+        lib.get(key, body=True).body
+        if key
+        else (ROOT / "static/afterhours.wav").read_bytes()
+    )
+    try:
+        return identify(raw)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        abort(502)
+
+
+@app.get("/reference/<int:key>")
+def reference(key):
+    _, r = analysis(key)
+    g = request.args.get("genre", "indian")
+    group = catalog[catalog.track_genre == g]
+    if group.empty:
+        abort(400)
+    tempo = r["metrics"]["Tempo (BPM)"]
+    close = group[abs(group.tempo - tempo) <= 5] if tempo else group
+    if len(close) < 20:
+        close = group
+    result = dict(
+        count=len(close),
+        tempoFiltered=len(close) != len(group),
+        median=float(close.popularity.median()),
+        quartiles=close.popularity.quantile([0.25, 0.75]).tolist(),
+        examples=records(close.nlargest(3, "popularity")),
+    )
+    if (ROOT / "models/paired_report.json").is_file():
+        summary = json.loads((ROOT / "models/paired_report.json").read_text())
+        model = XGBRegressor(n_jobs=2)
+        model.load_model(ROOT / "models/paired.json")
+        x = pd.DataFrame([r["features"]])[model.get_booster().feature_names]
+        result["paired"] = dict(score=round(float(model.predict(x)[0]), 1), **summary)
+    return result
+
+
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5050)

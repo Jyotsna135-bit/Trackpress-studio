@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: music
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD to a random hex value}
+    volumes:
+      - music-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d music"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://postgres:${DB_PASSWORD}@db/music
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY to a random secret}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost}
+      HTTPS_ONLY: ${HTTPS_ONLY:-0}
+      ACOUSTID_KEY: ${ACOUSTID_KEY:-}
+    ports:
+      - "127.0.0.1:5050:5050"
+volumes:
+  music-data:

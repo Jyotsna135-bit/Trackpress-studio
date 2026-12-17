@@ -1,42 +1,107 @@
 import io
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from uuid import uuid4
+import sqlalchemy as sa
+import os
 import studio
+import library as lib
 
 
 class StudioTest(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        patcher = patch.object(studio, 'DB', Path(tmp.name)/'test.db')
+        engine = sa.create_engine(os.getenv("TEST_DATABASE_URL", "sqlite://"))
+        lib.meta.create_all(engine)
+        patcher = patch.object(lib, "engine", engine)
         patcher.start()
         self.addCleanup(patcher.stop)
+        self.addCleanup(engine.dispose)
         self.client = studio.app.test_client()
-        self.headers = {'X-Studio':'1'}
+        self.headers = {"X-Studio": "1"}
 
-    def test_library(self):
-        audio = Path('static/afterhours.wav').read_bytes()
-        upload = self.client.post('/tracks', headers=self.headers,
-                                  data={'audio':(io.BytesIO(audio),'demo.wav')})
-        self.assertEqual(upload.status_code,200)
-        path = '/tracks/'+str(upload.json['id'])
-        self.assertEqual(self.client.get(path).data,audio)
-        values = {**studio.DEFAULT,'track_genre':'pop'}
-        self.assertEqual(self.client.put(path,json=values,headers=self.headers).json['mode'],'catalog')
-        self.assertEqual(studio.app.test_client().get('/tracks').json[0]['settings']['track_genre'],'pop')
-        self.assertEqual(self.client.delete(path).status_code,403)
-        self.client.delete(path,headers=self.headers)
-        self.assertEqual(self.client.get(path).status_code,404)
+    def upload(self):
+        audio = Path("static/afterhours.wav").read_bytes()
+        r = self.client.post(
+            "/tracks",
+            headers=self.headers,
+            data={"audio": (io.BytesIO(audio), "demo.wav")},
+        )
+        self.assertEqual(r.status_code, 200)
+        return str(r.json["id"])
+
+    def test_privacy(self):
+        key = self.upload()
+        other = studio.app.test_client()
+        for prefix in ("tracks", "report", "reference", "pdf"):
+            self.assertEqual(other.get("/" + prefix + "/" + key).status_code, 404)
+        path = "/tracks/" + key
+        self.assertEqual(other.delete(path, headers=self.headers).status_code, 404)
+        self.assertEqual(self.client.delete(path).status_code, 403)
+        self.assertEqual(
+            self.client.get(path).data, Path("static/afterhours.wav").read_bytes()
+        )
+        self.assertTrue(self.client.get("/pdf/" + key).data.startswith(b"%PDF"))
+        r = self.client.get("/report/" + key).json
+        self.assertGreaterEqual(len(r["features"]), 100)
+        self.assertNotIn("fingerprint", r)
+        self.assertEqual(
+            self.client.delete(path, headers=self.headers).status_code, 200
+        )
+        self.assertEqual(self.client.get(path).status_code, 404)
+
+    def test_login_and_duplicates(self):
+        self.upload()
+        key = self.upload()
+        self.assertEqual(self.client.get("/report/" + key).json["duplicates"], ["demo"])
+        user = dict(name=uuid4().hex, password=uuid4().hex)
+
+        def account(action, info):
+            return self.client.post(
+                "/account/" + action, json=info, headers=self.headers
+            ).status_code
+
+        self.assertEqual(account("register", user), 200)
+        self.assertEqual(account("logout", {}), 200)
+        self.assertEqual(self.client.get("/tracks").json, [])
+        self.assertEqual(account("login", dict(user, password="invalid-password")), 401)
+        self.assertEqual(account("login", user), 200)
+        self.assertEqual(len(self.client.get("/tracks").json), 2)
 
     def test_reject_bad_file(self):
-        r = self.client.post('/tracks',headers=self.headers,
-                             data={'audio':(io.BytesIO(b'bad'),'broken.wav')})
-        self.assertEqual(r.status_code,422)
-        self.assertEqual(self.client.get('/tracks').json,[])
+        r = self.client.post(
+            "/tracks",
+            headers=self.headers,
+            data={"audio": (io.BytesIO(b"bad"), "broken.wav")},
+        )
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(self.client.get("/tracks").json, [])
+
+    def test_lookup(self):
+        results = self.client.get("/search?q=Kesariya").json
+        self.assertTrue(
+            any(
+                r["popularity"] == 88 and "Arijit Singh" in r["artist"] for r in results
+            )
+        )
+        self.assertEqual(self.client.get("/market?genre=unknown").status_code, 400)
+        self.assertEqual(
+            self.client.post("/identify/0", headers=self.headers, json={}).status_code,
+            403,
+        )
 
     def test_shap(self):
-        for extra in [{},{'track_genre':'pop','artist':'Ed Sheeran'}]:
-            result = studio.predict({**studio.DEFAULT,**extra})
-            self.assertEqual(round(result['base']+sum(result['factors'].values())),result['score'])
+        d = {**studio.DEFAULT, "artist": "Ed Sheeran", "track_genre": "pop"}
+        r = studio.simulate(d)
+        x = studio.design(studio.pd.DataFrame([d]), {})
+        pred = (
+            studio.xgb.predict(x)[0]
+            + studio.light.predict(x)[0]
+            + studio.cat.predict(x)[0]
+        ) / 3
+        self.assertAlmostEqual(r["base"] + sum(r["factors"].values()), pred, places=4)
+        self.assertEqual(studio.simulate(studio.DEFAULT)["score"], r["score"])
+        self.assertIn("context", r)
+        self.assertIn("byGenre", r)
+        self.assertLess(r["low"], pred)
+        self.assertGreater(r["high"], pred)

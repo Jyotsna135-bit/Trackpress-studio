@@ -1,75 +1,86 @@
-# Trackpress
+# Music Popularity Predictor
 
-Local music analysis studio built with Flask, SQLite, librosa and XGBoost. Import a recording, explore a popularity estimate and see which features moved the score. Includes a playable original demo and two trained models.
+A private mix review workspace for independent artists. Listen to an upload, inspect its spectrogram, compare revisions and explore how similar songs performed in a historical Spotify catalog. Three different questions have three different answers.
 
-![Studio with waveform, score and feature controls](preview.png)
+| Question | Where to look |
+|---|---|
+| What can I hear or measure in my recording? | Studio and Compare mixes |
+| What score did an existing song have? | Song lookup. Confirm the artist and version. |
+| How did tracks with these attributes tend to perform? | Predictor. Edit the inputs and check the uncertainty range. |
 
-## Start the studio
+![Music Popularity Predictor studio](preview.png)
 
-Use Python 3.12 from the repository root.
+## Start locally
 
-```bash
+No editor required. Install 64-bit Python 3.12 and extract the repository. Windows users with the Python launcher can double-click Start-Windows.bat to create an environment, install the studio dependencies and open a browser. Keep the terminal open. Alternatively run these commands from the project folder.
+
+~~~sh
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-studio.txt
-python studio.py
-```
+python launch.py
+~~~
 
-On Windows PowerShell activate with `.venv\Scripts\Activate.ps1`. Open http://127.0.0.1:5050 in a modern browser. Linux may require libgomp1 and libsndfile1. On macOS install libomp if XGBoost cannot load OpenMP. No API keys or training required.
+In Windows PowerShell use `.venv\Scripts\Activate.ps1` for the activation line. To launch without opening a browser, run `python studio.py` and visit http://127.0.0.1:5050. Install libgomp1 and libsndfile1 if required on Linux, or libomp on macOS. FFmpeg with the Chromaprint muxer is optional. First analysis may take a minute while Numba compiles.
 
-- **Studio** plays the recording and exposes nine adjustable audio descriptors. The demo uses illustrative settings. Choose an artist from the suggestions or select a genre to use the catalog model. Reset restores the last saved settings. Save persists changes for imported songs.
-- **Import audio** accepts WAV, MP3, FLAC or OGG files up to 40 MB. Choose at least four seconds of audible music. Playback support depends on browser codecs.
-- **Library** searches recordings by name or artist. Open any track to play it or update its settings. Delete removes the recording and its associated record.
-- **Track insights** shows the audio profile and signed SHAP contributions from the XGBoost baseline. The displayed score is rounded and clipped to 0–100. Illustrative labels start at 0 (Needs work), 25 (Average), 50 (Solid) and 75 (Hit).
-- **Model report** compares validation and test performance.
+## Try it
 
-### Storage and audio
+1. Press Play on the original After Hours demo. Open the measurements below the spectrogram and download the PDF.
+2. Import a WAV, FLAC, OGG or MP3 (4 seconds minimum, 40 MB maximum). Compare two mixes at matched volume. The tool analyzes up to 90 seconds, bounded further for very high sample rates or channel counts. The full file is stored for playback.
+3. Choose a comparison genre in Studio. The middle 50% of historical scores describes that group. A tempo window of ±5 BPM is used when at least 20 songs qualify. The app falls back to the full genre when the beat is unclear or examples are sparse.
+4. Search for **Kesariya**. The Brahmastra film recording has a recorded score of 88 in this snapshot. Check the version before simulating a prediction. Scores can differ across releases and dates.
+5. In Predictor, set nine audio descriptors or load catalog values. Only measured tempo can be explicitly copied from a mix. The other values are editable examples. Spotify's proprietary descriptors cannot be recovered exactly from a file. A guessed score is never assigned to an upload.
 
-This is a single-user localhost application. The server creates instance/tracks.sqlite3 on first use. It stores audio bytes, title, media type, settings, score and upload time. There is no login or encryption. Keep the server local and keep the database out of Git. Back up the database with the server stopped. Deleting a recording does not affect your original file or backups.
+### What the signal analysis does
 
-Librosa analyzes up to the first minute, resampled to mono at 22,050 Hz. Beat tracking estimates tempo. RMS amplitude in dBFS approximates loudness. A clipped linear mapping from −36 to −4 dBFS approximates energy. No reliable beat leaves tempo at its default. Other descriptors start at editable defaults. These proxies differ from Spotify’s internal features. Numba compilation can slow the first import. Scores from uploaded files have not been independently validated against Spotify.
+Librosa computes 104 summary features including MFCCs, chroma, spectral contrast, Tonnetz, bandwidth, flatness, rolloff, centroid, zero crossings, RMS and onset strength. Mix notes use measured levels, near-full-scale samples, low-frequency power, timing and transitions. They are rules for listening checks. A high peak alone does not establish distortion. The dominant pitch class is not a musical key detector. PDF export uses standard Helvetica with limited non-Latin support.
 
-## Dataset
+Duplicate checking uses an exact digest and, where available, a heuristic Chromaprint comparison within the owner's library. Title lookup uses tags or the filename. For optional external identification set ACOUSTID_KEY to your own AcoustID application key and install compatible FFmpeg. Only after explicit confirmation does the server send the fingerprint and duration to AcoustID. No audio bytes are sent. Check service terms and rate limits before enabling this for others. Matches require review.
 
-Spotify_data.csv includes 81,343 tracks, 14 columns, 113 genres and 31,437 distinct artist credits. Adapted from [Maharshi Pandya’s Spotify Tracks Dataset](https://huggingface.co/datasets/maharshipandya/spotify-tracks-dataset), which lists BSD licensing. See the original dataset card for terms and attribution. The catalog contains metadata only. Popularity values come from the source.
+## Models and evidence
 
-Cleaning drops missing required values and invalid targets, keeps the first occurrence of each track ID, then keeps one row per artist/title pair. A multi-genre track retains its first listed genre. This can bias genre comparisons. No synthetic popularity labels are used.
+The main catalog has 81,343 tracks across 113 genres. A separate archive adds 277,293 recordings from 1990–2020. The combined search index contains 358,636 records. These are different snapshots, not a unified longitudinal dataset. See [data sources, changes and licenses](data/README.md).
 
-## Results
-
-| XGBoost evaluation | Rows evaluated | R² | MAE (points) |
+| Evaluation | Test rows | R² | MAE out of 100 |
 |---|---:|---:|---:|
-| Catalog, five-fold mean | 65,074 | 0.513 | 8.89 |
-| Catalog, held-out test | 16,269 | 0.543 | 8.64 |
-| Audio only, held-out test | 20,336 | 0.139 | 14.32 |
+| XGBoost + LightGBM + CatBoost, held-out artists | 16,519 | 0.113 | 14.13 |
+| CatBoost with genre, held-out artists | 16,519 | 0.344 | 10.96 |
+| Contextual XGBoost, random tracks with artist history | 16,269 | 0.543 | 8.64 |
+| Archive XGBoost, 2018–2020 releases after 1990–2017 training | 32,799 | 0.151 | 17.05 |
 
-Catalog uses an 80/20 random split and five-fold validation inside the training set. Genre indicators and artist statistics are computed within each training fold. Training rows exclude their own popularity from artist means, smoothed with five observations at a fixed prior of 33. Validation and test rows use only the associated training partition. Audio-only uses a separate 75/25 split. Both use seed 42. Detailed scores are in starter/catalog_report.json and starter/report.json.
+The first two evaluations split by lead credit and remove training collaborations that share credited artists with held-out rows. Text aliases can remain. The independent ensemble averages three predictions with equal weights. Its SHAP effects are averaged in score units. The 90th percentile absolute calibration residual is 30.25 points. The resulting interval covered 89.2% of test rows. Distribution shifts can reduce coverage. The genre model uses a pooled calibration radius for small groups. Within the Indian subset (78 test songs), genre model MAE was 6.73 versus 5.96 for the training genre mean. Within-genre R² was negative. Genre explorer shows these comparisons.
 
-These are historical popularity estimates. Random splits allow shared artists across partitions. Unknown artists, missing genres and future releases may behave differently. Neither model establishes causality or forecasts stream counts.
+The contextual estimate uses training artist history and requires a recognized credit and genre. This is not a fair test of an unknown artist. The archive benchmark evaluates release cohorts scored in the same snapshot, not future stream counts. Catalog songs used interactively may have appeared in training. No model predicts a guaranteed hit. No marketing budget, audience or playlist placement labels were available.
 
-## Reproduction and experiments
+### Reproduce
 
-To rebuild from the original 114,000-row dataset, download dataset.csv from the source above. Skip the first command to use the bundled cleaned CSV. Restart the studio after retraining.
+Run from the root. The portable models and reports under starter/ are ready to use.
 
-```bash
-python prepare_data.py dataset.csv
-python starter.py Spotify_data.csv
+~~~sh
+python validate.py
+python genre_model.py
 python benchmark.py
-```
+python starter.py Spotify_data.csv
+~~~
 
-For the optional Streamlit interface, tests and advanced training pipeline install all dependencies.
+To regenerate the main CSV, run `python prepare_data.py dataset.csv` with the original Pandya file. To rebuild the separate archive and time report run `python archive_data.py path/to/kaggle.zip` with the original Ay download. The archive excludes main catalog IDs and retains one row per artist/title pair within that archive.
 
-```bash
-python -m pip install -r requirements.txt
-python -m unittest
-python -m streamlit run app.py
-python -m notebook music_popularity_advanced.ipynb
-```
+For a separate advanced experiment, install `python -m pip install -r requirements.txt` and run `python -m notebook music_popularity_advanced.ipynb`. This uses train.py for five-fold baselines, 50 Optuna trials, MLflow tracking and SHAP plots. Run `mlflow ui` for logs. The optional legacy simulator runs with `python -m streamlit run app.py`. It uses the original audio-only starter or locally trained pickle files. Only load trusted files. Published scores above are from the fixed-parameter evaluations, not the optional search.
 
-The standalone Streamlit interface uses the audio model by default and does not save uploads. The notebook includes exploratory plots and calls train.py. Run it or use python train.py for a separate experiment with mean, Random Forest, LightGBM and XGBoost baselines. The default Optuna search runs 50 trials with five folds. It can take considerable time. View logged experiments with mlflow ui.
+### Train directly on consented audio
 
-Training exports the tuned model, scaler, feature names, context, summary, trial history and diagnostic figures under models/. The Streamlit app loads these files automatically. Only load trusted pickle files. The main Flask studio always reads the portable JSON models in starter/. Reported scores above are from the bundled fixed-parameter models.
+The bundled CSV files have metadata and popularity but no paired recordings. They cannot validate an upload-to-popularity model. The optional paired.py pipeline expects a separate folder with an authorized manifest containing file, artist, popularity and consent columns. Each file path is relative to that folder, each artist credit uses semicolon separators, popularity must be measured consistently on 0–100, and consent must be True. Do not use the private upload database. Keep the folder outside Git. Run `python paired.py /path/to/manifest.csv` after obtaining rights and checking consent. The script rejects exact duplicates and small splits. It extracts the same 104 features, uses held-out artists and saves a local XGBoost model plus evaluation under models/. Review the metrics before enabling it for users. When installed, the studio displays that estimate separately. No such model or performance claim is bundled.
 
-## License
+## Accounts and deployment
 
-MIT for source code. Dataset terms are separate as described above.
+SQLite is used by default at instance/music.db. Each recording belongs to an isolated guest or registered account. Register before leaving the guest session to retain access. Signing out or losing a guest session can leave inaccessible rows. Delete unwanted recordings first. A random session signing key is generated per process unless SECRET_KEY is set. Passwords use Werkzeug hashing. Audio is stored in the database without application-level encryption. Private uploads are excluded from Git and never automatically used for training. V1 databases are separate and left untouched.
+
+For local Docker Compose with PostgreSQL, create a .env file containing DB_PASSWORD and SECRET_KEY set to different random hex values. Generate each with `python -c "import secrets; print(secrets.token_hex(32))"`. Run `docker compose up --build`. Visit http://127.0.0.1:5050. The Compose configuration binds only to loopback and stores PostgreSQL data in a named volume. For an existing PostgreSQL server set DATABASE_URL using the postgresql+psycopg scheme.
+
+Before public hosting, configure TLS, HTTPS_ONLY=1, ALLOWED_HOSTS with the public hostname, a persistent signing key, encrypted storage and backups, rate limits, quotas, account recovery, guest cleanup and a retention policy. Analysis is synchronous. Use a job queue and isolated workers before scaling. The current Flask implementation is intended for local use and controlled testing.
+
+## Tests
+
+After installing requirements.txt run `python -m unittest`. The application tests use isolated in-memory SQLite by default. Set TEST_DATABASE_URL only to a disposable PostgreSQL database to test the same flows there.
+
+Source code is MIT licensed. Dataset terms are separate.
