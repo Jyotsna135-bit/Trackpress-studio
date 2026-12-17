@@ -64,6 +64,12 @@ def guard():
 
 @app.after_request
 def private(r):
+    # Windows file associations may label JS as text/plain, blocked by nosniff.
+    if request.endpoint == "static" and r.status_code in (200, 206, 304):
+        types = {".js": "text/javascript", ".css": "text/css", ".wav": "audio/wav"}
+        mime = types.get(Path(request.path).suffix.lower())
+        if mime:
+            r.mimetype = mime
     r.headers.update(
         {
             "Cache-Control": "no-store",

@@ -24,6 +24,17 @@ class Tests(unittest.TestCase):
         updated = design(d, context(d), training=True)
         self.assertEqual(x.artist_mean_pop.iloc[0], updated.artist_mean_pop.iloc[0])
 
+    def test_windows_static_types(self):
+        from unittest.mock import patch
+        from studio import app
+
+        with patch("mimetypes.guess_type", return_value=("text/plain", None)):
+            for asset, mime in [("studio.js", "text/javascript"), ("studio.css", "text/css")]:
+                with app.test_client().get("/static/" + asset) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.mimetype, mime)
+                    self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
+
     def test_studio(self):
         from studio import app
 
