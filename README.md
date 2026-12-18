@@ -27,7 +27,7 @@ In Windows PowerShell use `.venv\Scripts\Activate.ps1` for the activation line. 
 
 1. Press Play on the original After Hours demo. Open the measurements below the spectrogram and download the PDF.
 2. Import a WAV, FLAC, OGG or MP3 (4 seconds minimum, 40 MB maximum). Compare two mixes at matched volume. The tool analyzes up to 90 seconds, bounded further for very high sample rates or channel counts. The full file is stored for playback.
-3. Choose a comparison genre in Studio. The middle 50% of historical scores describes that group. A tempo window of ±5 BPM is used when at least 20 songs qualify. The app falls back to the full genre when the beat is unclear or examples are sparse.
+3. Choose a comparison genre in Studio. The middle 50% of historical scores describes that group. Choose Bollywood for 3,472 matched songs or Bollywood artists for 5,491 wider references. Browse eight results per page in order of tempo distance. Statistics stay separate for the two snapshots. See data/README.md for match limitations. A tempo window of ±5 BPM is used when at least 20 songs qualify. The app falls back to the full genre when the beat is unclear or examples are sparse.
 4. Search for **Kesariya**. The Brahmastra film recording has a recorded score of 88 in this snapshot. Check the version before simulating a prediction. Scores can differ across releases and dates.
 5. In Predictor, set nine audio descriptors or load catalog values. Only measured tempo can be explicitly copied from a mix. The other values are editable examples. Spotify's proprietary descriptors cannot be recovered exactly from a file. A guessed score is never assigned to an upload.
 

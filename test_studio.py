@@ -105,3 +105,17 @@ class StudioTest(unittest.TestCase):
         self.assertIn("byGenre", r)
         self.assertLess(r["low"], pred)
         self.assertGreater(r["high"], pred)
+
+    def test_bollywood_tempo(self):
+        first = studio.tempo_matches("bollywood", 112.3, 0)
+        second = studio.tempo_matches("bollywood", 112.3, 1)
+        self.assertEqual(first["count"], 403)
+        self.assertEqual(first["total"], 3472)
+        self.assertEqual(sum(s["count"] for s in first["snapshots"]), first["count"])
+        rows = first["examples"] + second["examples"]
+        self.assertEqual(len({r["track_id"] for r in rows}), 16)
+        gaps = [abs(r["tempo"]-112.3) for r in rows]
+        self.assertEqual(gaps, sorted(gaps))
+        self.assertLessEqual(max(gaps), 5)
+        self.assertEqual(studio.tempo_matches("bollywood-artists",112.3,0)["count"],606)
+        self.assertFalse(studio.tempo_matches("indian",None,0)["tempoFiltered"])

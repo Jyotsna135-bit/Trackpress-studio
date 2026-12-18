@@ -345,24 +345,46 @@ def identify(key):
         abort(502)
 
 
+@lru_cache(maxsize=1)
+def bollywood_groups():
+    ids = json.loads((ROOT / "data/bollywood.json").read_text())
+    songs = music[music.track_id.isin(ids["id"] + ids["credit"])]
+    wider = music[music.track_id.isin(ids["artist"])]
+    return {"bollywood": songs, "bollywood-artists": pd.concat([songs, wider])}
+
+
+def tempo_matches(genre, tempo, page):
+    if genre in ("bollywood", "bollywood-artists"):
+        group = bollywood_groups()[genre]
+    else:
+        group = catalog[catalog.track_genre == genre]
+    if group.empty or page < 0 or page > len(group):
+        abort(400)
+    close = group[abs(group.tempo - tempo) <= 5] if tempo else group
+    filtered = bool(tempo and len(close) >= 20)
+    if not filtered:
+        close = group
+    if tempo:
+        ranked = close.assign(distance=(close.tempo-tempo).abs()).sort_values(
+            ["distance", "track_id"])
+    else:
+        ranked = close.sort_values(["track_name", "track_id"])
+    stats = []
+    for archive_flag, subset in close.groupby(close.year > 0):
+        stats.append(dict(source="Archive" if archive_flag else "Main catalog",
+                          count=len(subset), median=float(subset.popularity.median()),
+                          quartiles=subset.popularity.quantile([.25,.75]).tolist()))
+    size = 8
+    return dict(count=len(close), total=len(group), tempoFiltered=filtered,
+                tempo=tempo, snapshots=stats, page=page, pages=(len(close)+size-1)//size,
+                examples=records(ranked.iloc[page*size:(page+1)*size]))
+
+
 @app.get("/reference/<int:key>")
 def reference(key):
     _, r = analysis(key)
-    g = request.args.get("genre", "indian")
-    group = catalog[catalog.track_genre == g]
-    if group.empty:
-        abort(400)
-    tempo = r["metrics"]["Tempo (BPM)"]
-    close = group[abs(group.tempo - tempo) <= 5] if tempo else group
-    if len(close) < 20:
-        close = group
-    result = dict(
-        count=len(close),
-        tempoFiltered=len(close) != len(group),
-        median=float(close.popularity.median()),
-        quartiles=close.popularity.quantile([0.25, 0.75]).tolist(),
-        examples=records(close.nlargest(3, "popularity")),
-    )
+    result = tempo_matches(request.args.get("genre", "bollywood"),
+                           r["metrics"]["Tempo (BPM)"], request.args.get("page",0,type=int))
     if (ROOT / "models/paired_report.json").is_file():
         summary = json.loads((ROOT / "models/paired_report.json").read_text())
         model = XGBRegressor(n_jobs=2)

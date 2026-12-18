@@ -190,6 +190,7 @@ function listSongs(id,rows){
  for(const r of rows){
    const row=node('div','','row'),item=node('div',r.track_name),use=node('button','Simulate','plain')
    item.append(node('small',r.artist+' · '+(r.track_genre||'Archive · released '+r.year)))
+   if(id==='examples')item.append(node('small',r.tempo.toFixed(1)+' BPM · '+(r.year?'Archive':'Main catalog')))
    const score=node('div',r.popularity+' / 100')
    score.append(node('small','Recorded popularity'))
    use.onclick=()=>{
@@ -330,7 +331,8 @@ async function start(){
  $('catalogText').textContent=cfg.total.toLocaleString()+' historical records. Compare the artist and version before using a score. Archive and main catalog values reflect different snapshots.'
  for(const g of cfg.genres)for(const id of ['marketGenre','genre','refGenre'])$(id).add(new Option(g,g))
  $('marketGenre').value='indian'
- $('refGenre').value='indian';$('identify').hidden=!cfg.identify
+ $('refGenre').prepend(new Option('Bollywood · song matches','bollywood'),new Option('Bollywood artists · wider selection','bollywood-artists'))
+ $('refGenre').value='bollywood';$('identify').hidden=!cfg.identify
  const ind=cfg.independent
  for(const [name,m] of [['Independent · held-out artists',ind.ensemble],...Object.entries(ind.models),["Genre model · held-out artists",cfg.genreModel],['Artist history · random split',cfg.commercial],['Archive · later releases',cfg.time]]){
    const card=node('div','','panel')
@@ -345,16 +347,36 @@ async function start(){
 window.onhashchange=route
 window.onresize=draw
 start()
-async function reference(){
- const track=current,g=$('refGenre').value
- const data=await api('reference/'+track.id+'?genre='+encodeURIComponent(g))
- if(current!==track||g!==$('refGenre').value)return
- $('range').textContent=data.count+' '+g+' songs '+(data.tempoFiltered?'within 5 BPM':'across all tempos')+' had a median popularity of '+data.median+'. The middle half scored '+data.quartiles.join(' to ')+'. These are reference songs, not a prediction for your recording.'
+let refRequest=0
+async function reference(page=0){
+ const track=current,g=$('refGenre').value,rev=++refRequest
+ const data=await api('reference/'+track.id+'?genre='+encodeURIComponent(g)+'&page='+page)
+ if(current!==track||g!==$('refGenre').value||rev!==refRequest)return
+ const description=data.tempoFiltered?data.count+' of '+data.total+' tracks within 5 BPM of '+data.tempo+' BPM.':data.tempo?'Fewer than 20 matches within 5 BPM. Showing all '+data.total+' tracks.':'No steady tempo detected. Showing all '+data.total+' tracks alphabetically.'
+ const note=g==='bollywood'?' Bollywood matches use track IDs or title and singer credits.':g==='bollywood-artists'?' Includes non-film and regional music by Bollywood artists.':''
+ $('range').textContent=description+(data.tempo?' Closest tempos first.':'')+note
+ const stats=node('div','')
+ for(const s of data.snapshots){
+   stats.append(measure(s.source+' · '+s.count+' tracks','Median '+s.median+' / 100 · Middle half '+s.quartiles.join(' – ')))
+ }
+ stats.append(node('p','These historical scores describe the comparison tracks. They do not predict your recording’s popularity.'))
  const p=data.paired
- $('paired').textContent=p?'Your paired-audio model estimates '+p.score+' ± '+p.radius.toFixed(1)+' points. Held-out MAE '+p.mae.toFixed(1)+'.':''
+ if(p)stats.append(node('p','Your paired-audio model estimates '+p.score+' ± '+p.radius.toFixed(1)+' points. Held-out MAE '+p.mae.toFixed(1)+'.'))
+ if(data.pages>1){
+   const pager=node('div','','between')
+   const prev=node('button','Previous','plain'),next=node('button','Next','plain')
+   prev.disabled=page===0
+   next.disabled=page+1>=data.pages
+   for(const b of [prev,next])if(b.disabled)b.style.opacity='.4'
+   prev.onclick=()=>reference(page-1)
+   next.onclick=()=>reference(page+1)
+   pager.append(prev,node('small','Page '+(page+1)+' of '+data.pages),next)
+   stats.append(pager)
+ }
+ $('paired').replaceChildren(stats)
  listSongs('examples',data.examples)
 }
-$('refGenre').onchange=reference
+$('refGenre').onchange=()=>reference()
 $('identify').onclick=async()=>{
  if(!confirm('Send this recording’s fingerprint and duration to AcoustID for matching? No raw audio is sent.'))return
  const track=current
