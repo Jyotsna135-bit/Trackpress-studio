@@ -14,18 +14,21 @@ def decode(raw):
     with sf.SoundFile(io.BytesIO(raw)) as f:
         if f.channels > 8 or not 8000 <= f.samplerate <= 192000:
             raise ValueError("Unsupported recording format")
-        frames = min(90 * f.samplerate, 16000000 // f.channels)
-        samples = f.read(frames, dtype="float32", always_2d=True)
-        if (
-            not np.isfinite(samples).all()
-            or len(samples) < 4 * f.samplerate
-            or np.max(abs(samples)) < 0.0001
-        ):
-            raise ValueError("Choose at least four seconds of audible music.")
-        peak = float(np.max(abs(samples)))
-        clipped = int(np.sum(abs(samples) >= 0.9999))
+        if f.frames > 600 * f.samplerate:
+            raise ValueError("Recordings longer than ten minutes are unsupported")
         duration = f.frames / f.samplerate
-        mono = samples.mean(axis=1)
+        parts = []
+        peak = clipped = 0
+        for samples in f.blocks(blocksize=f.samplerate*2, dtype="float32",always_2d=True):
+            if not np.isfinite(samples).all():
+                raise ValueError("Non-finite samples")
+            peak=max(peak,float(np.max(abs(samples))))
+            clipped+=int(np.sum(abs(samples)>=.9999))
+            parts.append(samples.mean(axis=1))
+        if not parts or duration<4 or peak<.0001:
+            raise ValueError("Choose at least four seconds of audible music.")
+        mono=np.concatenate(parts)
+        del parts
         if np.max(abs(mono)) < 0.0001:
             raise ValueError("Silent downmix")
         y = librosa.resample(mono, orig_sr=f.samplerate, target_sr=SR)
@@ -36,15 +39,18 @@ def describe(raw):
     y, peak, clipped, length = decode(raw)
     F = librosa.feature
     seconds = len(y) / SR
-    strength = librosa.onset.onset_strength(y=y, sr=SR)
+    # Preserve beat resolution while bounding the temporary STFT for long mixes.
+    blocks=np.array_split(y,int(np.ceil(seconds/60)))
+    strength=np.concatenate([librosa.onset.onset_strength(y=b,sr=SR) for b in blocks])
+    hop=512*max(1,int(np.ceil(seconds/100)))
     bpm, beats = librosa.beat.beat_track(onset_envelope=strength, sr=SR)
     tempo = round(float(np.asarray(bpm).item()), 1) if len(beats) >= 4 else None
     rms = F.rms(y=y)[0]
     db = 20 * np.log10(np.maximum(rms, 1e-7))
-    active = db[db > max(-90, db.max() - 50)]
+    active = db[db >= db.max() - 50]
     level = 20 * np.log10(float(np.sqrt(np.mean(y * y))) + 1e-8)
     spread = float(np.ptp(np.percentile(active, [10, 90])))
-    S = np.abs(librosa.stft(y))
+    S = np.abs(librosa.stft(y,hop_length=hop))
     mel = librosa.power_to_db(F.melspectrogram(S=S**2, sr=SR, n_mels=64), ref=np.max)
     chroma = F.chroma_stft(S=S**2, sr=SR)
     centroid = F.spectral_centroid(S=S, sr=SR)[0]
@@ -107,6 +113,17 @@ def describe(raw):
         f"Largest median level transition near {(i + 1) * seconds / len(levels):.1f}s ({levels[i]:.1f} to {levels[i + 1]:.1f} dBFS). Listen across it on small speakers."
     )
 
+    # Suggest time-coded listening points without assuming a musical section label.
+    width=seconds/len(levels)
+    def cue(index, label):
+        return {"seconds": round(index*width,2), "label":label}
+    cues=[cue(int(np.argmax(levels)),"Loudest passage"),cue(i+1,"Largest level change")]
+    if clipped:
+        cues.insert(0,{"seconds":round(float(np.argmax(abs(y)))/SR,2),"label":"Peak in mono mix"})
+    # Broad energy bands, normalized within the analyzed recording.
+    bands=[round(100*float(power[(hz>=lo)&(hz<hi)].sum())/max(float(power.sum()),1e-12),2)
+           for lo,hi in [(0,150),(150,2000),(2000,12000)]]
+
     def tag(name):
         try:
             f = File(io.BytesIO(raw), easy=True)
@@ -118,7 +135,8 @@ def describe(raw):
         [np.max(s, axis=1) for s in np.array_split(mel, 120, axis=1)], axis=1
     )
     return dict(
-        fingerprint=fingerprint(y),
+        cues=cues,bands=bands,
+        fingerprint=fingerprint(y[:90*SR]),
         metrics={
             "Duration (s)": round(length, 1),
             "Analyzed (s)": round(seconds, 1),

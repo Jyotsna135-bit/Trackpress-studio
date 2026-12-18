@@ -109,13 +109,23 @@ class StudioTest(unittest.TestCase):
     def test_bollywood_tempo(self):
         first = studio.tempo_matches("bollywood", 112.3, 0)
         second = studio.tempo_matches("bollywood", 112.3, 1)
-        self.assertEqual(first["count"], 403)
-        self.assertEqual(first["total"], 3472)
+        self.assertEqual(first["count"], 812)
+        self.assertEqual(first["total"], 6964)
         self.assertEqual(sum(s["count"] for s in first["snapshots"]), first["count"])
         rows = first["examples"] + second["examples"]
         self.assertEqual(len({r["track_id"] for r in rows}), 16)
         gaps = [abs(r["tempo"]-112.3) for r in rows]
         self.assertEqual(gaps, sorted(gaps))
         self.assertLessEqual(max(gaps), 5)
-        self.assertEqual(studio.tempo_matches("bollywood-artists",112.3,0)["count"],606)
+        self.assertEqual(studio.tempo_matches("bollywood-artists",112.3,0)["count"],1355)
         self.assertFalse(studio.tempo_matches("indian",None,0)["tempoFiltered"])
+
+    def test_film_browser(self):
+        rows=self.client.get('/films?q=arijit%20singh&decade=2010').json
+        self.assertGreater(rows['total'],15)
+        for row in rows['rows']:
+            self.assertTrue(2010<=row['year']<=2019)
+            self.assertIn('arijit singh',row['artist'].lower())
+            self.assertNotIn('popularity',row)
+        self.assertEqual(studio.music.track_id.nunique(),592836)
+        self.assertEqual(len(studio.films),49040)

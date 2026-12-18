@@ -1,53 +1,73 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="data:,"><title>Music Popularity Predictor</title><link rel="stylesheet" href="/static/studio.css"></head>
+<link rel="icon" href="/static/lens.svg"><title>SonicLens</title><link rel="stylesheet" href="/static/studio.css"></head>
 <body>
-<aside><div class="brand"><i></i>Music Popularity<br>Predictor</div>
-<label>Create</label><nav>
+<aside><div class="brand"><img src="/static/lens.svg" width="34" alt="">SonicLens</div>
+<label>Workspace</label><nav>
 <a href="#studio" data-icon="mix">Studio</a>
 <a href="#upload" data-icon="up">Import audio</a>
 <a href="#library" data-icon="library">Library <small id="count"></small></a>
 <a href="#compare" data-icon="compare">Compare mixes</a>
-<label>Research</label>
-<a href="#catalog" data-icon="search">Song lookup</a>
+<label>Discover</label>
+<a href="#films" data-icon="film">Bollywood</a>
+<a href="#catalog" data-icon="search">Song catalog</a>
 <a href="#market" data-icon="chart">Genre explorer</a>
-<a href="#simulator" data-icon="model">Predictor</a>
+<a href="#simulator" data-icon="model">Simulator</a>
 <a href="#model" data-icon="chart">Validation</a>
 <a href="#profile" data-icon="user">Artist account</a></nav>
 <footer><b>●</b> <span id="who">Guest session</span><br><small>Private library</small></footer></aside>
-<main><header><div id="crumb">Workspace / Studio</div><a class="primary" href="#upload" data-icon="up">Import track</a></header>
-<section id="studio"><div class="between"><h1>Mix review</h1><a id="pdf" class="plain">Download PDF ↓</a></div>
-<div class="grid"><div class="player panel">
-<div id="art"></div><div class="song"><label id="source">Demo recording</label><h2 id="title">After Hours</h2><span id="meta"></span></div>
-<button id="play" aria-label="Play or pause">▶</button><audio id="audio" preload="auto"></audio>
-<canvas id="wave" aria-label="Track waveform"></canvas>
-<div class="between time"><span id="elapsed">0:00</span><span id="duration"></span></div>
-<input id="seek" aria-label="Seek" type="range" max="1000" value="0">
+<main><header><div id="crumb">Studio</div><span class="tagline">Understand your music before you release it.</span><a class="primary" href="#upload" data-icon="up">Import track</a></header>
+<section id="studio">
+<div class="between reviewTitle"><h1>Mix review</h1><a id="pdf" class="plain" data-icon="save">Export PDF</a></div>
+<div class="panel deck">
+<div id="art" role="img" aria-label="Album art"></div>
+<div class="transport">
+<div class="between"><div class="song"><label id="source">Demo recording</label><h2 id="title">After Hours</h2><span id="meta"></span></div>
+<div class="buttons"><button id="back" aria-label="Back ten seconds" title="Back 10 seconds" data-icon="back"></button>
+<button id="play" aria-label="Play or pause"></button><button id="forward" aria-label="Forward ten seconds" title="Forward 10 seconds" data-icon="next"></button></div></div>
+<audio id="audio" preload="metadata"></audio>
+<div class="timeline"><canvas id="wave" aria-label="Track waveform"></canvas><input id="seek" aria-label="Seek" type="range" max="1000" value="0"></div>
+<div class="between time"><span id="elapsed">0:00</span><span id="duration"></span></div></div></div>
+<div class="strip" id="summary"></div>
+<div class="views" aria-label="Review sections">
+<button data-view="overview" class="selected">Overview</button><button data-view="references">Reference tracks</button><button data-view="technical">Technical details</button>
 </div>
-
-<div class="panel"><label>Recording summary</label><div id="summary" class="stats"></div><a class="link" href="#compare">Compare mixes →</a></div>
-<div class="panel"><div class="between"><h3>Mel spectrogram</h3><small>Relative dB</small></div>
-<canvas id="spec" aria-label="Mel frequency spectrum from low to high"></canvas><div class="between time"><span>0:00</span><span id="end"></span></div>
-<details><summary>Signal measurements</summary><div id="readings"></div></details>
-<details><summary id="featureTitle">Feature values</summary><div id="features"></div></details></div>
-<div class="panel"><h3>Listening notes</h3><div id="notes"></div><a class="link" href="#simulator">Explore a prediction →</a></div>
-</div><div class="panel spaced"><h3>Is this a released track?</h3><p id="duplicate"></p><button id="lookup" class="primary">Search by title</button>
+<div id="overview" class="grid view">
+<div class="panel"><div class="between"><h3>Frequency map</h3><small id="cursor">Mel spectrogram</small></div>
+<div class="spectrum"><canvas id="spec" tabindex="0" aria-label="Frequency map. Click to seek, or use arrow keys."></canvas><i id="marker"></i></div>
+<div class="between time"><span>0:00</span><span id="end"></span></div>
+<p class="explain">Bass sits at the bottom, treble at the top. Brighter areas are louder. Click the map to jump to a moment.</p>
+<div id="cues"></div></div>
+<div class="panel notes"><div class="between"><h3>Listening notes</h3><small id="nNotes"></small></div><div id="notes"></div><button class="link" id="goRefs">Find reference tracks →</button></div>
+</div>
+<div id="technical" class="view" hidden><div class="panel"><h3>Signal measurements</h3><div id="readings"></div>
+<details><summary id="featureTitle">Feature values</summary><div id="features"></div></details>
+<a class="link" href="#compare">Compare two mixes →</a></div></div>
+<div id="references" class="view" hidden>
+<div class="panel"><div class="between"><h3>Find a similar tempo</h3><select id="refGenre" aria-label="Comparison genre"></select></div>
+<p id="range"></p><div id="paired"></div><div id="examples"></div></div></div>
+<div class="panel spaced lookup"><div><h3>Already released?</h3><p id="duplicate"></p></div><button id="lookup" class="primary">Search by title</button>
 <button hidden id="identify" class="plain">Identify with AcoustID</button><div id="matches"></div></div>
-<div class="panel"><h3>Where does this tempo fit?</h3><select id="refGenre" aria-label="Comparison genre"></select>
-<p id="range"></p><div id="paired"></div><div id="examples"></div></div>
-</section><section id="upload" hidden><h1>Import audio</h1><div class="panel drop" id="drop"><div class="brand"><i></i></div><h2>Drop your recording here</h2><p>MP3, WAV, FLAC or OGG · 4 seconds minimum · 40 MB maximum</p>
+</section>
+<section id="films" hidden>
+<div class="filmhead"><label>Hindi cinema &nbsp; / &nbsp; 1931 – 2025</label><h1>Bollywood</h1><p id="filmCount"></p></div>
+<div class="filters"><input id="filmQuery" placeholder="Search a film, song or singer" aria-label="Search Hindi film credits"><select id="decade" aria-label="Release decade"><option value="0">All decades</option></select></div>
+<div id="quick"></div>
+<p>Film credits include songs without Spotify measurements. Use “Find recording” to check the catalog for a match.</p>
+<div id="filmNav" class="between"></div><div id="filmRows"></div></section>
+<section id="upload" hidden><h1>Import audio</h1><div class="panel drop" id="drop"><div class="brand"><i></i></div><h2>Drop your recording here</h2><p>MP3, WAV, FLAC or OGG · 4 seconds to 10 minutes · 40 MB maximum</p>
 <button class="primary" id="choose">Choose file</button><input type="file" hidden id="file" accept=".mp3,.wav,.flac,.ogg"><p id="status" role="status"></p></div>
-<h3>Private by default</h3><p>Analyze up to the first 90 seconds. Files stay in your library on this server until deleted. No training or external audio matching. <a href="#profile" class="link">Create an account</a> to keep access across sessions.</p></section>
-<section id="library" hidden><h1>Library</h1><input id="search" placeholder="Search your recordings" aria-label="Search library"><div id="list"></div></section>
+<h3>Private by default</h3><p>Analyze the entire recording, up to ten minutes. Files stay in your library on this server until deleted. No training or external audio matching. <a href="#profile" class="link">Create an account</a> to keep access across sessions.</p></section>
+<section id="library" hidden><h1>My recordings</h1><div id="progress" class="strip"></div><input id="search" placeholder="Search your recordings" aria-label="Search library"><div id="list"></div></section>
 <section id="compare" hidden><h1>Compare mixes</h1><p>Check for differences between two versions before deciding which to release.</p><div class="inputs"><div>Mix A<select id="first"></select></div><div>Mix B<select id="second"></select></div></div><div class="panel" id="diff"></div></section>
-<section id="catalog" hidden><h1>Song lookup</h1><p id="catalogText"></p><input id="term" placeholder="Search for Kesariya, Arijit Singh or another title or artist" aria-label="Song or artist"><div id="results"></div></section>
+<section id="catalog" hidden><h1>Song catalog</h1><p id="catalogText"></p><input id="term" placeholder="Search for Kesariya, Arijit Singh or another title or artist" aria-label="Song or artist"><a class="link" href="#films">Browse Hindi film credits →</a><div id="results"></div></section>
 <section id="market" hidden><h1>Genre explorer</h1><p>Compare historical Spotify scores and median features within the main catalog.</p><select id="marketGenre" aria-label="Genre"></select><div class="panel spaced" id="bench"></div><h3>Highest recorded scores</h3><div id="top"></div></section>
-<section id="simulator" hidden><h1>Popularity predictor</h1>
-<p id="scenario"></p><button class="primary" id="transfer">Use current mix tempo</button>
+<section id="simulator" hidden><h1>Popularity simulator</h1>
+<p id="scenario"></p><a class="link" href="#catalog">Load a song from the catalog →</a>
 <div class="grid spaced"><div class="panel controls"><div class="between"><h3>Audio features</h3><button class="plain" id="reset">↺ &nbsp;Reset</button></div>
 <div id="sliders"></div><div class="inputs"><div>Artist<input id="artist" list="names" placeholder="Search artist history" maxlength="250"><datalist id="names"></datalist></div>
 <div>Genre<select id="genre"><option value="">Unspecified</option></select></div></div>
 <p>Artist and genre are optional. Choose a known credit and genre to see a separate estimate using artist history.</p></div>
-<div class="panel"><label>Independent artist scenario</label><h2 id="score"></h2><div id="interval"></div><p id="context"></p>
+<div class="panel"><label>Simulation · audio features only</label><h2 id="score"></h2><div id="interval"></div><p id="context"></p>
 <h3>Top model influences</h3><div id="drivers"></div><small id="base"></small></div></div>
 <h3>Similar catalog profiles</h3><p>Nearest tracks by nine standardized features. Select a genre to narrow the search.</p><div id="similar"></div></section>
 <section id="model" hidden><h1>Model validation</h1><div id="metrics"></div>
@@ -57,4 +77,4 @@
 <label for="password">Password · 10 or more characters</label><input type="password" id="password" required minlength="10" autocomplete="current-password"><br><br>
 <button class="primary" value="login">Sign in</button><button class="plain" value="register">Register</button></form><button class="plain" id="logout" hidden>Sign out</button></div></section>
 <div id="notice" role="status" hidden></div></main><noscript>Enable JavaScript for this local site and reload.</noscript>
-<script src="/static/studio.js?v=2.1" onerror="document.getElementById('notice').hidden=false;document.getElementById('notice').textContent='The browser blocked or could not load studio.js. Check the browser console (F12), then reload.'"></script></body></html>
+<script src="/static/studio.js?v=3.0" onerror="document.getElementById('notice').hidden=false;document.getElementById('notice').textContent='The browser blocked or could not load studio.js. Check the browser console (F12), then reload.'"></script></body></html>

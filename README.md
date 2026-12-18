@@ -1,14 +1,16 @@
-# Music Popularity Predictor
+# SonicLens
+
+**Understand your music before you release it.**
 
 A private mix review workspace for independent artists. Listen to an upload, inspect its spectrogram, compare revisions and explore how similar songs performed in a historical Spotify catalog. Three different questions have three different answers.
 
 | Question | Where to look |
 |---|---|
 | What can I hear or measure in my recording? | Studio and Compare mixes |
-| What score did an existing song have? | Song lookup. Confirm the artist and version. |
-| How did tracks with these attributes tend to perform? | Predictor. Edit the inputs and check the uncertainty range. |
+| What score did an existing song have? | Song catalog. Confirm the artist and version. |
+| How did tracks with these attributes tend to perform? | Simulator. Edit the inputs and check the uncertainty range. |
 
-![Music Popularity Predictor studio](preview.png)
+![SonicLens studio](preview.png)
 
 ## Start locally
 
@@ -26,10 +28,10 @@ In Windows PowerShell use `.venv\Scripts\Activate.ps1` for the activation line. 
 ## Try it
 
 1. Press Play on the original After Hours demo. Open the measurements below the spectrogram and download the PDF.
-2. Import a WAV, FLAC, OGG or MP3 (4 seconds minimum, 40 MB maximum). Compare two mixes at matched volume. The tool analyzes up to 90 seconds, bounded further for very high sample rates or channel counts. The full file is stored for playback.
-3. Choose a comparison genre in Studio. The middle 50% of historical scores describes that group. Choose Bollywood for 3,472 matched songs or Bollywood artists for 5,491 wider references. Browse eight results per page in order of tempo distance. Statistics stay separate for the two snapshots. See data/README.md for match limitations. A tempo window of ±5 BPM is used when at least 20 songs qualify. The app falls back to the full genre when the beat is unclear or examples are sparse.
+2. Import a WAV, FLAC, OGG or MP3 (4 seconds minimum, 40 MB maximum). Compare two mixes at matched volume. Analysis covers the full track up to 10 minutes. Reimport older recordings for a fresh report. Use Overview to jump to listening cues, Reference tracks for comparisons and Technical details for measurements.
+3. Choose a comparison genre in Studio. The middle 50% of historical scores describes that group. Choose Bollywood for 6,964 matched songs or Bollywood artists for 12,794 wider references. Browse eight results per page in order of tempo distance. Statistics stay separate for the two snapshots. See data/README.md for match limitations. A tempo window of ±5 BPM is used when at least 20 songs qualify. The app falls back to the full genre when the beat is unclear or examples are sparse.
 4. Search for **Kesariya**. The Brahmastra film recording has a recorded score of 88 in this snapshot. Check the version before simulating a prediction. Scores can differ across releases and dates.
-5. In Predictor, set nine audio descriptors or load catalog values. Only measured tempo can be explicitly copied from a mix. The other values are editable examples. Spotify's proprietary descriptors cannot be recovered exactly from a file. A guessed score is never assigned to an upload.
+5. In Simulator, set nine audio descriptors or load catalog values. The initial values are editable examples. Spotify's proprietary descriptors cannot be recovered exactly from a file. A guessed score is never assigned to an upload.
 
 ### What the signal analysis does
 
@@ -39,7 +41,7 @@ Duplicate checking uses an exact digest and, where available, a heuristic Chroma
 
 ## Models and evidence
 
-The main catalog has 81,343 tracks across 113 genres. A separate archive adds 277,293 recordings from 1990–2020. The combined search index contains 358,636 records. These are different snapshots, not a unified longitudinal dataset. See [data sources, changes and licenses](data/README.md).
+The main catalog has 81,343 tracks across 113 genres. A separate archive adds 277,293 recordings from 1990–2020. An extension adds 234,200 more recordings. Search covers 592,836 track IDs and 111,450 distinct artist names. The Bollywood page separately indexes 49,040 Hindi film credits across 7,943 film titles. Search by title, singer or film and filter by decade. Credits can overlap with catalog tracks and carry no assumed BPM or popularity. The added data expands discovery without changing model training. These are different snapshots, not a unified longitudinal dataset. See [data sources, changes and licenses](data/README.md).
 
 | Evaluation | Test rows | R² | MAE out of 100 |
 |---|---:|---:|---:|

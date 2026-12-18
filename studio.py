@@ -1,4 +1,4 @@
-"""Music Popularity Predictor • recording analysis and separate catalog simulator."""
+"""SonicLens • recording analysis and separate catalog simulator."""
 
 import io
 import os
@@ -37,7 +37,11 @@ def read(name):
 
 
 catalog = pd.read_csv(ROOT / "Spotify_data.csv")
-archive = pd.read_csv(ROOT / "data/archive.csv.gz", skiprows=1)
+archive = pd.concat([pd.read_csv(ROOT / "data" / filename, skiprows=1)
+                     for filename in ("archive.csv.gz","extended.csv.gz")],ignore_index=True)
+films = pd.read_csv(ROOT / "data/hindi_films.csv.gz",skiprows=1,keep_default_na=False)
+film_index=(films.track_name+" "+films.artist+" "+films.film).str.casefold()
+counts=json.loads((ROOT/"data/counts.json").read_text())
 catalog["year"] = 0
 archive["track_genre"] = ""
 music = pd.concat([catalog, archive], ignore_index=True).fillna("")
@@ -66,7 +70,7 @@ def guard():
 def private(r):
     # Windows file associations may label JS as text/plain, blocked by nosniff.
     if request.endpoint == "static" and r.status_code in (200, 206, 304):
-        types = {".js": "text/javascript", ".css": "text/css", ".wav": "audio/wav"}
+        types = {".svg": "image/svg+xml", ".js": "text/javascript", ".css": "text/css", ".wav": "audio/wav"}
         mime = types.get(Path(request.path).suffix.lower())
         if mime:
             r.mimetype = mime
@@ -96,7 +100,7 @@ def config():
         independent=report,
         genreModel={k: genre_report[k] for k in ("r2", "mae", "rows")},
         commercial=read("catalog_report")["holdout"],
-        total=len(music),
+        total=len(music), counts=counts,
         time=json.loads((ROOT / "data/time.json").read_text()),
     )
 
@@ -200,6 +204,19 @@ def search():
     )
 
 
+@app.get("/films")
+def film_catalog():
+    q=request.args.get("q","").strip().casefold()[:120]
+    decade=request.args.get("decade",0,type=int)
+    page=max(0,request.args.get("page",0,type=int))
+    match=films[film_index.str.contains(q,regex=False)] if q else films
+    if decade:
+        match=match[match.year.between(decade,decade+9)]
+    size=15
+    return dict(total=len(match), page=page, rows=match.iloc[page*size:page*size+size].to_dict("records"),
+                pages=(len(match)+size-1)//size)
+
+
 @app.get("/market")
 def market():
     g = request.args.get("genre", "indian")
@@ -285,9 +302,17 @@ def pdf(key):
     title, r = analysis(key)
     file = io.BytesIO()
     c = canvas.Canvas(file)
-    c.setTitle("Music Popularity Predictor - Mix report")
+    c.setTitle("SonicLens - Mix report")
+    c.setFillColorRGB(.08,.07,.11)
+    c.rect(0,735,596,110,fill=1,stroke=0)
+    c.setFillColorRGB(.99,.74,.49)
+    c.setFont("Helvetica-Bold",24)
+    c.drawString(46,790,"SonicLens")
+    c.setFont("Helvetica",11)
+    c.drawString(46,764,"Understand your music before you release it.")
+    c.setFillColorRGB(.12,.12,.17)
     lines = [
-        "MUSIC POPULARITY PREDICTOR",
+        "MIX REVIEW",
         "",
         title,
         r["artist"],
@@ -308,7 +333,7 @@ def pdf(key):
             "A song cannot be classified as a commercial hit from this analysis.",
         ]
     )
-    y = 790
+    y = 704
     for line in lines:
         for s in textwrap.wrap(line, 76) or [""]:
             if y < 60:
@@ -323,7 +348,7 @@ def pdf(key):
         file,
         mimetype="application/pdf",
         as_attachment=True,
-        download_name="mix-report.pdf",
+        download_name="SonicLens-Mix-Report.pdf",
     )
 
 
@@ -385,6 +410,7 @@ def reference(key):
     _, r = analysis(key)
     result = tempo_matches(request.args.get("genre", "bollywood"),
                            r["metrics"]["Tempo (BPM)"], request.args.get("page",0,type=int))
+    # Keep tempo as the baseline. Timbre requires paired audio that the catalogs lack.
     if (ROOT / "models/paired_report.json").is_file():
         summary = json.loads((ROOT / "models/paired_report.json").read_text())
         model = XGBRegressor(n_jobs=2)

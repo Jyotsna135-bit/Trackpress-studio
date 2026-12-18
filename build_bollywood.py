@@ -35,7 +35,7 @@ def build(hits, atoz, films, archive):
                 collect(df.song_title,df.song_singers)
     artists=pd.read_csv(ZipFile(archive).open('artists.csv'))
     tagged=set(artists.loc[artists.genres.str.contains('bollywood',na=False),'name'])
-    music=pd.concat([pd.read_csv('Spotify_data.csv'),pd.read_csv('data/archive.csv.gz',skiprows=1)])
+    music=pd.concat([pd.read_csv('Spotify_data.csv'),pd.read_csv('data/archive.csv.gz',skiprows=1),pd.read_csv('data/extended.csv.gz',skiprows=1)])
     groups={'id':[], 'credit':[], 'artist':[]}
     seen=set()
     for r in music.itertuples():

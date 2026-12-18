@@ -40,5 +40,16 @@ class Tests(unittest.TestCase):
 
         with app.test_client() as client:
             with client.get("/") as page:
-                self.assertIn(b"Music Popularity Predictor", page.data)
+                self.assertIn(b"SonicLens", page.data)
             self.assertEqual(len(client.get("/config").json["defaults"]), 9)
+
+    def test_late_audio(self):
+        from audio import describe
+        b=io.BytesIO()
+        sr=8000
+        y=np.zeros(100*sr,dtype='float32')
+        y[-sr*6:]=.5*np.sin(2*np.pi*440*np.arange(sr*6)/sr)
+        sf.write(b,y,sr,format='WAV')
+        report=describe(b.getvalue())
+        self.assertEqual(report['metrics']['Analyzed (s)'],100)
+        self.assertGreater(report['cues'][0]['seconds'],90)

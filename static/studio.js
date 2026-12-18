@@ -1,5 +1,9 @@
 const $ = id => document.getElementById(id)
 const icons = {
+  film:'M3 4h18v16H3z M7 4v16m10 0V4M3 9h4m10 0h4M3 15h4m10 0h4M7 12h10',
+  save:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  back:'M5 9V3m0 6h6M5 9a8 8 0 1 1-1 7',
+  next:'M19 9V3m0 6h-6M19 9a8 8 0 1 0 1 7',
   search:"M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0M16 16l6 6",compare:"M4 6h16l-4-4M20 18H4l4 4",user:"M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0",
   mix:'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 3v6m10 0v6M6 15v6',
   up:'M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5',
@@ -26,7 +30,7 @@ async function api(path,method='GET',data){
    body=JSON.stringify(data)
  }
  const r=await fetch('/'+path,{method,headers,body})
- if(!r.ok)throw Error(({401:'Check your login.',409:'Username already taken.',413:'File exceeds 40 MB.',422:'Choose a readable recording with at least four seconds of audio.',400:'Check the file format or input values.'})[r.status]||'Request failed. Check your local server.')
+ if(!r.ok)throw Error(({401:'Check your login.',409:'Username already taken.',413:'File exceeds 40 MB.',422:'Choose an audible MP3, WAV, FLAC or OGG between four seconds and ten minutes.',400:'Check the file format or input values.'})[r.status]||'Request failed. Check your local server.')
  return r.json()
 }
 window.addEventListener('unhandledrejection',e=>notify(e.reason.message))
@@ -40,6 +44,9 @@ function route(){
  })
  window.scrollTo(0,0)
  if(tab==='library')refresh()
+ if(tab==='films')browseFilms()
+ const active=document.querySelector('nav .active')
+ if(active&&innerWidth<=870)active.parentElement.scrollLeft=active.offsetLeft-35
  draw()
 }
 function node(tag,text,cls=''){
@@ -99,13 +106,14 @@ function wave(){
  const n=Math.floor(w/4), end=audio.currentTime/audio.duration||0
  for(let i=0;i<n;i++){
    const v=peaks[Math.floor(i/n*peaks.length)]||0
-   c.fillStyle=i/n<end?'#fff':lilac
+   c.fillStyle=i/n<end?'#ffc18e':'hsl('+(268+36*i/n)+' 76% 79%)'
    c.fillRect(i*4,(h-v*h)/2,2.6,Math.max(2,v*h))
  }
 }
 function stamp(s){return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')}
 audio.ontimeupdate=()=>{
  $('elapsed').textContent=stamp(audio.currentTime)
+ if(review)$('marker').style.left=Math.min(100,100*audio.currentTime/review.metrics['Analyzed (s)'])+'%'
  $('seek').value=1000*audio.currentTime/audio.duration||0
  wave()
 }
@@ -116,6 +124,10 @@ $('play').onclick=()=>audio.paused?audio.play():audio.pause()
 $('seek').oninput=()=>{if(audio.duration)audio.currentTime=audio.duration*$('seek').value/1000}
 async function openTrack(t){
  current=t
+ $('art').style.filter=t.id?'hue-rotate('+(t.id*47%360)+'deg)':'none'
+ $('duration').textContent=''
+ $('marker').style.left='0'
+ changeView('overview')
  $('source').textContent=t.id?'Library track':'Demo recording'
  $('title').textContent=t.title
  audio.src=t.id?'/tracks/'+t.id:'/static/afterhours.wav'
@@ -148,7 +160,7 @@ function table(id,values){
 }
 async function loadReport(t){
  review=null
- for(const id of ['notes','readings','features','summary','duplicate'])$(id).replaceChildren()
+ for(const id of ['cues','notes','readings','features','summary','duplicate','paired','examples','range'])$(id).replaceChildren()
  $('meta').textContent='Analyzing recording…'
  $('pdf').href='/pdf/'+t.id
  draw()
@@ -161,8 +173,16 @@ async function loadReport(t){
  $('end').textContent=stamp(m['Analyzed (s)'])
  for(const [key,title,unit] of [['RMS (dBFS)','RMS level',' dBFS'],['Peak (dBFS)','Sample peak',' dBFS'],['Active spread (dB)','Active spread',' dB'],['Near-limit samples','Near-limit samples','']]){
    const item=node('div','')
-   item.append(node('b',m[key]+unit),node('small',title))
+   const label=node('small',title)
+   label.title=({'RMS level':'Average signal strength. Different from perceived loudness.','Sample peak':'Highest sample relative to digital full scale.','Active spread':'Level difference between quieter and louder active frames.','Near-limit samples':'Individual channel samples very close to full scale, a cue to check for distortion.'})[title]
+   item.append(node('b',m[key]+unit),label)
    $('summary').append(item)
+ }
+ $('nNotes').textContent=r.notes.length+' checks'
+ for(const cue of r.cues||[]){
+  const b=node('button',stamp(cue.seconds)+'  ·  '+cue.label)
+  b.onclick=()=>jump(Math.max(0,cue.seconds-1),true)
+  $('cues').append(b)
  }
  table('readings',m)
  table('features',r.features)
@@ -175,11 +195,11 @@ function draw(){
  wave()
  if($('studio').hidden)return
  const [c,w,h]=canvas('spec')
- if(!review)return
+ if(!review||$('overview').hidden)return
  const s=review.spectrum
  for(let y=0;y<s.length;y++)for(let x=0;x<s[y].length;x++){
    const v=Math.max(0,1+s[y][x]/80)
-   c.fillStyle='hsl('+(267-178*v**3)+' 76% '+(7+v*69)+'%)'
+   c.fillStyle='hsl('+(252+147*v**2)+' 82% '+(8+v*61)+'%)'
    c.fillRect(x*w/120,h-(y+1)*h/64,w/120+1,h/64+1)
  }
 }
@@ -241,17 +261,10 @@ async function predict(){
 }
 function reset(){
  settings={...cfg.defaults}
- $('scenario').textContent='Manual scenario with example values. Uploads do not reveal Spotify’s proprietary features. Adjust these inputs or load a song from Song lookup.'
+ $('scenario').textContent='Manual scenario with example values. Uploads do not reveal Spotify’s proprietary features. Adjust these inputs or load a song from Song catalog.'
  sliders()
 }
 $('reset').onclick=reset
-$('transfer').onclick=()=>{
- const bpm=review?.metrics['Tempo (BPM)']
- if(!bpm)return notify('No measured tempo available.')
- settings={...cfg.defaults,tempo:bpm}
- $('scenario').textContent='Tempo from '+current.title+'. All eight other values are examples. Replace them before interpreting this scenario.'
- sliders()
-}
 $('artist').oninput=async()=>{
  const q=settings.artist=$('artist').value
  schedule()
@@ -272,6 +285,11 @@ $('first').onchange=$('second').onchange=compare
 async function refresh(){
  tracks=await api('tracks')
  $('count').textContent=tracks.length
+ const summary=$('progress')
+ summary.replaceChildren()
+ for(const [k,v] of [['Saved mixes',tracks.length],['Listening time',stamp(tracks.reduce((sum,t)=>sum+t.metrics['Duration (s)'],0))],['Last upload',tracks[0]?.created.slice(0,10)||'—'],['Account',cfg.name?'Artist':'Guest']]){
+  const entry=node('div','');entry.append(node('b',v),node('small',k));summary.append(entry)
+ }
  for(const k of ['first','second'])$(k).replaceChildren(...[demo,...tracks].map(t=>new Option(t.title,t.id)))
  if(tracks.length)$('second').value=tracks[0].id
  compare();renderList()
@@ -298,6 +316,7 @@ function renderList(){
 $('search').oninput=renderList
 async function upload(file){
  if(!file||$('choose').disabled)return
+ if(file.size>40*1024*1024){$('status').textContent='Choose a file under 40 MB.';return}
  $('status').textContent='Analyzing recording… The first run can take a minute.'
  $('choose').disabled=true
  try{
@@ -328,7 +347,8 @@ async function start(){
  $('identity').textContent=cfg.name?'Signed in as '+cfg.name:'Save your library across sessions'
  $('login').hidden=!!cfg.name
  $('logout').hidden=!cfg.name
- $('catalogText').textContent=cfg.total.toLocaleString()+' historical records. Compare the artist and version before using a score. Archive and main catalog values reflect different snapshots.'
+ $('filmCount').textContent=cfg.counts.filmCredits.toLocaleString()+' song credits  ·  '+cfg.counts.films.toLocaleString()+' film titles  ·  '+cfg.counts.singers.toLocaleString()+' singer names'
+ $('catalogText').textContent=cfg.total.toLocaleString()+' historical tracks · '+cfg.counts.artists.toLocaleString()+' artist names. Compare the artist and version before using a score. Archive and main catalog values reflect different snapshots.'
  for(const g of cfg.genres)for(const id of ['marketGenre','genre','refGenre'])$(id).add(new Option(g,g))
  $('marketGenre').value='indian'
  $('refGenre').prepend(new Option('Bollywood · song matches','bollywood'),new Option('Bollywood artists · wider selection','bollywood-artists'))
@@ -343,6 +363,60 @@ async function start(){
  reset();market();route();openTrack(demo)
  demo.metrics=(await api('report/0')).metrics
  refresh()
+}
+function changeView(name){
+ document.querySelectorAll('.view').forEach(v=>v.hidden=v.id!==name)
+ document.querySelectorAll('[data-view]').forEach(b=>{
+  b.classList.toggle('selected',b.dataset.view===name)
+  b.setAttribute('aria-pressed',String(b.dataset.view===name))
+ })
+ draw()
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>changeView(b.dataset.view))
+$('goRefs').onclick=()=>{changeView('references');document.querySelector('.views').scrollIntoView({block:'start'})}
+function jump(seconds,play=false){
+ if(!Number.isFinite(audio.duration))return
+ audio.currentTime=Math.max(0,Math.min(audio.duration,seconds))
+ if(play)audio.play()
+}
+$('back').onclick=()=>jump(audio.currentTime-10)
+$('forward').onclick=()=>jump(audio.currentTime+10)
+const atMap=e=>e.offsetX/$('spec').clientWidth*(review?.metrics['Analyzed (s)']||0)
+$('spec').onclick=e=>jump(atMap(e),true)
+$('spec').onmousemove=e=>$('cursor').textContent=stamp(atMap(e))+' · Click to play'
+$('spec').onmouseleave=()=>$('cursor').textContent='Mel spectrogram'
+$('spec').onkeydown=e=>{
+ if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();jump(audio.currentTime+(e.key==='ArrowRight'?5:-5))}
+}
+let filmVersion=0,filmTimer
+async function browseFilms(page=0){
+ const v=++filmVersion
+ const result=await api('films?'+new URLSearchParams({q:$('filmQuery').value,decade:$('decade').value,page}))
+ if(filmVersion!==v)return
+ const container=$('filmRows')
+ container.replaceChildren()
+ const prev=node('button','Previous','plain'),next=node('button','Next','plain')
+ prev.disabled=!page;next.disabled=page+1>=result.pages
+ prev.onclick=()=>browseFilms(page-1);next.onclick=()=>browseFilms(page+1)
+ $('filmNav').replaceChildren(prev,node('small',result.total?result.total.toLocaleString()+' results · '+(page+1)+' / '+result.pages:'No matching credits'),next)
+ for(const r of result.rows){
+  const row=node('div','','row'),track=node('div',r.track_name),film=node('div',r.film)
+  track.append(node('small',r.artist.replaceAll(';',', ')))
+  const findSong=node('button','Find recording','plain')
+  findSong.onclick=()=>{
+   $('term').value=r.track_name.split(' (')[0].trim()
+   location.hash='catalog';find()
+  }
+  row.append(node('span',r.year,'filmYear'),track,film,findSong);container.append(row)
+ }
+}
+for(let year=2020;year>=1930;year-=10)$('decade').add(new Option(year+'s',year))
+$('filmQuery').oninput=()=>{clearTimeout(filmTimer);filmTimer=setTimeout(()=>browseFilms(),200)}
+$('decade').onchange=()=>browseFilms()
+for(const who of ['Arijit Singh','Shreya Ghoshal','Lata Mangeshkar','A. R. Rahman','Kishore Kumar','All credits']){
+ const button=node('button',who)
+ button.onclick=()=>{$('filmQuery').value=who==='All credits'?'':who;$('decade').value=0;browseFilms()}
+ $('quick').append(button)
 }
 window.onhashchange=route
 window.onresize=draw
